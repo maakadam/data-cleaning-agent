@@ -30,8 +30,7 @@ if uploaded_file:
             df_cleaned = agent.get_data_cleaned()
 
             if df_cleaned is None:
-                st.error(f"Cleaning failed after {agent.get_retry_count()} fix attempts. "
-                         f"Last error: {agent.get_error()}")
+                st.error(f"Cleaning failed. Last error: {agent.get_error()}")
                 with st.expander("Last generated code"):
                     st.code(agent.get_data_cleaner_function() or "", language="python")
                 st.stop()

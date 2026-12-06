@@ -14,7 +14,6 @@ from .utils import (
     get_dataframe_summary,
     execute_agent_code,
     fix_agent_code,
-    DEFAULT_TIMEOUT_SECONDS,
 )
 
 # Setup
@@ -44,8 +43,6 @@ class LightweightDataCleaningAgent:
         Name of the generated cleaning function.
     checkpointer : Checkpointer, optional
         LangGraph checkpointer for saving agent state.
-    code_timeout : float, default=30
-        Seconds the generated code may run before the attempt counts as failed.
     
     Attributes
     ----------
@@ -60,8 +57,7 @@ class LightweightDataCleaningAgent:
         log_path=None, 
         file_name="data_cleaner.py", 
         function_name="data_cleaner",
-        checkpointer: Checkpointer = None,
-        code_timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        checkpointer: Checkpointer = None
     ):
         self.model = model
         self.log = log
@@ -77,8 +73,7 @@ class LightweightDataCleaningAgent:
             log_path=log_path,
             file_name=file_name,
             function_name=function_name,
-            checkpointer=checkpointer,
-            code_timeout=code_timeout,
+            checkpointer=checkpointer
         )
     
     def invoke_agent(self, data_raw: pd.DataFrame, user_instructions: str=None, max_retries:int=3, retry_count:int=0, **kwargs):
@@ -130,13 +125,6 @@ class LightweightDataCleaningAgent:
         if self.response:
             return self.response.get("data_cleaner_error")
 
-    def get_retry_count(self):
-        """
-        How many times the code was sent back to the LLM to be fixed.
-        """
-        if self.response:
-            return self.response.get("retry_count")
-        
     def get_data_raw(self):
         """
         Retrieves the raw data.
@@ -160,8 +148,7 @@ def make_lightweight_data_cleaning_agent(
     log_path=None, 
     file_name="data_cleaner.py",
     function_name="data_cleaner",
-    checkpointer: Checkpointer = None,
-    code_timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    checkpointer: Checkpointer = None
 ):
     """
     Factory function that creates a compiled LangGraph workflow for data cleaning.
@@ -183,8 +170,6 @@ def make_lightweight_data_cleaning_agent(
         Name of the generated cleaning function.
     checkpointer : Checkpointer, optional
         LangGraph checkpointer for saving workflow state.
-    code_timeout : float, default=30
-        Seconds the generated code may run before the attempt counts as failed.
     
     Returns
     -------
@@ -196,17 +181,7 @@ def make_lightweight_data_cleaning_agent(
         if log_path is None:
             log_path = LOG_PATH
         if not os.path.exists(log_path):
-            os.makedirs(log_path)
-
-    def save_code(code):
-        """Write the latest generated code to the log file; returns its path or None."""
-        if not log:
-            return None
-        file_path = os.path.join(log_path, file_name)
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(code)
-        logger.info(f"Code saved to: {file_path}")
-        return file_path
+            os.makedirs(log_path)    
 
     # Define state schema for the workflow graph
     class GraphState(TypedDict):
@@ -269,9 +244,17 @@ def make_lightweight_data_cleaning_agent(
             "function_name": function_name
         })
         
+        # Simple logging if enabled
+        file_path = None
+        if log:
+            file_path = os.path.join(log_path, file_name)
+            with open(file_path, 'w') as f:
+                f.write(response)
+            logger.info(f"Code saved to: {file_path}")
+   
         return {
             "data_cleaner_function": response,
-            "data_cleaner_function_path": save_code(response),
+            "data_cleaner_function_path": file_path,
             "data_cleaner_function_name": function_name,
         }
         
@@ -285,8 +268,7 @@ def make_lightweight_data_cleaning_agent(
             result_key="data_cleaned",
             error_key="data_cleaner_error",
             code_snippet_key="data_cleaner_function",
-            agent_function_name=state.get("data_cleaner_function_name"),
-            timeout=code_timeout,
+            agent_function_name=state.get("data_cleaner_function_name")
         )
         
     def fix_data_cleaner_code(state: GraphState):
@@ -305,7 +287,7 @@ def make_lightweight_data_cleaning_agent(
         {error}
         """
 
-        result = fix_agent_code(
+        return fix_agent_code(
             state=state,
             code_snippet_key="data_cleaner_function",
             error_key="data_cleaner_error",
@@ -313,9 +295,6 @@ def make_lightweight_data_cleaning_agent(
             prompt_template=data_cleaner_prompt,
             function_name=state.get("data_cleaner_function_name"),
         )
-        # Keep the log file on the latest attempt, not the first one
-        result["data_cleaner_function_path"] = save_code(result["data_cleaner_function"])
-        return result
 
     # Build the workflow graph
     workflow = StateGraph(GraphState)
