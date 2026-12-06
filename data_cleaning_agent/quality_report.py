@@ -315,13 +315,11 @@ def _column_facts(c: dict) -> list[str]:
 
 def format_report_for_prompt(report: dict) -> str:
     """Compact text version of the report for the LLM: facts per column plus that
-    column's issues. Serious issues are marked."""
-    def worded(issue):
-        return ("SERIOUS: " if issue["severity"] == "high" else "") + issue["message"]
-
+    column's findings. Severity is left out on purpose: it is our guess, meant for the UI,
+    and labels like "serious" would push the model to act on flags instead of judging them."""
     by_column = {}
     for issue in report["issues"]:
-        by_column.setdefault(issue["column"], []).append(worded(issue))
+        by_column.setdefault(issue["column"], []).append(issue["message"])
 
     rows, cols = report["shape"]
     lines = [f"Shape: {rows} rows x {cols} columns"]

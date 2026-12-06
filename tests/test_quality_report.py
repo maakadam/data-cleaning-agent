@@ -116,8 +116,11 @@ def test_prompt_text_is_compact_and_complete(report):
     text = format_report_for_prompt(report)
     assert len(text) < 4000
     for needle in ("84 rows x 12 columns", "bonus", "numeric (as text)", "datetime (as text)",
-                   "boolean (as text)", "age between 0 and 120", "placeholder", "SERIOUS"):
+                   "boolean (as text)", "age between 0 and 120", "placeholder"):
         assert needle in text
+    # findings are hints for the model, not orders: no severity labels
+    for label in ("high", "medium", "low", "SERIOUS"):
+        assert label not in text
 
 
 def test_sample_data_baseline():
