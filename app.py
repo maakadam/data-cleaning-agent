@@ -22,11 +22,21 @@ if uploaded_file:
         with st.spinner("Cleaning..."):
             llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
             agent = LightweightDataCleaningAgent(model=llm, log=True)
-            agent.invoke_agent(data_raw=df_raw)
+            try:
+                agent.invoke_agent(data_raw=df_raw)
+            except Exception as e:  # the LLM call itself failed: no key, no network, rate limit
+                st.error(f"Could not reach the language model: {type(e).__name__}: {e}")
+                st.stop()
             df_cleaned = agent.get_data_cleaned()
-            
+
+            if df_cleaned is None:
+                st.error(f"Cleaning failed. Last error: {agent.get_error()}")
+                with st.expander("Last generated code"):
+                    st.code(agent.get_data_cleaner_function() or "", language="python")
+                st.stop()
+
             st.success("Done!")
-            
+
             st.subheader("Cleaned Data")
             st.write(f"Shape: {df_cleaned.shape[0]} rows × {df_cleaned.shape[1]} columns")
             st.dataframe(df_cleaned.head())

@@ -20,7 +20,7 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 - **The cleaning agent's instructions live in their own file**, loaded into its prompt at runtime, not in Python strings: the cleaning policy can then be read and changed as text, works with any model, and can be shown in the UI. The file is not named `AGENTS.md`, since coding assistants read that file and would take the cleaning rules as instructions to them.
 
 ## Safety
-- **Local only, so light hardening.** Generated code runs with `exec()`. Since only the user uploads files, the guard is try/except, a timeout and a scan that allows only safe imports. A public deploy would need the code run in a subprocess without the API key in its environment.
+- **Local only, so light hardening.** Generated code runs with `exec()`. Since only the user uploads files, the guard is try/except: every failure (syntax error, exception, missing function, a result that is not a DataFrame) becomes an error message for the fix step, and when every attempt fails the app shows the error instead of "Done!". Known limits, accepted to keep changes to the course code small: no import scan and no timeout, so generated code could read files or loop forever. A public deploy would need an import allowlist, a timeout and the code run in a subprocess without the API key in its environment.
 
 ## Repo
 - **AGENTS.md is for coding assistants, and tool-neutral.** It describes how the code works, for any assistant (Codex, Cursor, Claude Code and others); the workflow for changes is in `CONTRIBUTING.md`, for people and tools alike.

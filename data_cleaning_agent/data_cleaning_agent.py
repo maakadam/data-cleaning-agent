@@ -112,10 +112,19 @@ class LightweightDataCleaningAgent:
     def get_data_cleaned(self):
         """
         Retrieves the cleaned data stored after running invoke_agent.
+        Returns None if every attempt failed; get_error() then says why.
+        """
+        if self.response and self.response.get("data_cleaned") is not None:
+            return pd.DataFrame(self.response.get("data_cleaned"))
+        return None
+
+    def get_error(self):
+        """
+        The last attempt's error message, or None if cleaning succeeded.
         """
         if self.response:
-            return pd.DataFrame(self.response.get("data_cleaned"))
-        
+            return self.response.get("data_cleaner_error")
+
     def get_data_raw(self):
         """
         Retrieves the raw data.

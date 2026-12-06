@@ -82,25 +82,28 @@ def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key,
     
     # Execute the LLM-generated code in isolated namespace
     # Note: exec() can be risky - only use with trusted LLM-generated code
-    local_vars = {}
-    global_vars = {}
-    exec(agent_code, global_vars, local_vars)
-    
-    # Get the function from executed code
-    agent_function = local_vars.get(agent_function_name)
-    if not agent_function or not callable(agent_function):
-        raise ValueError(f"Function '{agent_function_name}' not found in generated code.")
-    
-    # Run the function and handle errors
+    # Everything that can fail sits inside try, so the error reaches the fix step
+    # instead of crashing the graph (a syntax error, a missing function, a wrong result).
     agent_error = None
     result = None
     try:
+        local_vars = {}
+        global_vars = {}
+        exec(agent_code, global_vars, local_vars)
+
+        # Get the function from executed code
+        agent_function = local_vars.get(agent_function_name)
+        if not agent_function or not callable(agent_function):
+            raise ValueError(f"Function '{agent_function_name}' not found in generated code.")
+
         result = agent_function(df)
-        if isinstance(result, pd.DataFrame):
-            result = result.to_dict()
+        if not isinstance(result, pd.DataFrame):
+            raise TypeError(f"{agent_function_name}() returned {type(result).__name__}, expected a pandas DataFrame.")
+        result = result.to_dict()
     except Exception as e:
+        result = None
         logger.error(f"Execution failed: {e}")
-        agent_error = f"An error occurred during data cleaning: {str(e)}"
+        agent_error = f"An error occurred during data cleaning: {type(e).__name__}: {e}"
     
     return {result_key: result, error_key: agent_error}
 
