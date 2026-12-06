@@ -12,6 +12,7 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 - **Placeholder tokens count as missing.** A fixed list (`unknown`, `-`, `n/a`, `na`, `none`, `null`, `?`, empty), since pandas reads them as values.
 - **Outliers by IQR x 1.5.** The textbook rule, for reporting; what happens to outliers (flag, cap or drop) is the user's choice.
 - **Impossible values from two sources.** Built-in rules by column name (`age` 0 to 120; experience, salary, price not negative) plus the user's instructions for anything else, such as cross-column checks.
+- **Findings are hints, not orders.** The report sees only what pandas can measure, so the model must not treat it as a checklist (fixing only what is listed) or as orders (removing every flagged outlier). The prompt therefore gets the findings without severity labels (severity is our guess, kept for the UI), about 10 sample rows so the model sees the data itself, and instructions that call the report automated checks that can be incomplete or wrong: the model decides each finding and looks beyond it.
 
 ## Agent
 - **A validation gate after the code runs.** Rule checks on the after-report (no column over the missing limit survives, no new missing values, limited row loss) turn failures into errors that feed the retry loop. The baseline's generated code inverted the 40% rule (`dropna(thresh=...)` dropped only columns over 60% missing), and nothing caught it.
