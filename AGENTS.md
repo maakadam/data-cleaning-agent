@@ -1,1 +1,30 @@
-# TODO: Add your instructions here
+# Data Cleaning Agent
+
+A LangGraph agent that asks an LLM to write pandas code for cleaning a CSV, runs that code, and retries with a fix when it fails. A Streamlit app wraps it. It runs locally.
+
+## Layout
+```
+data_cleaning_agent/
+  data_cleaning_agent.py   the graph: generate code -> execute -> fix and retry
+  utils.py                 code extraction, execution, fix prompt plumbing
+  quality_report.py        deterministic pandas profile of a DataFrame, before and after
+app.py                     Streamlit UI
+data/                      sample_data.csv, messy_data.csv (issues planted at known rows)
+scripts/                   make_messy_data.py (regenerates messy_data.csv)
+tests/                     pytest
+```
+
+## Setup and commands
+- Python 3.9 to 3.13 (not 3.9.7), dependencies through Poetry: `poetry install`.
+- Run Python with `poetry run python ...` from the repo root.
+- App: `poetry run streamlit run app.py`. Tests: `poetry run pytest`.
+- The LLM needs `OPENAI_API_KEY` in `.env`. Never read, print or commit `.env`; code loads it with python-dotenv.
+
+## How the code is meant to work
+- The model writes the cleaning code; pandas measures the data. Anything shown to the user as a fact (counts, before/after, what changed) comes from code, never from the model's own claims.
+- The quality report is plain pandas and deterministic. It feeds the UI, the prompts and the checks on the cleaned data, so it stays free of LLM calls.
+- The agent is not tied to one model provider; it takes any LangChain chat model.
+- Generated code runs with `exec()`. Keep it inside error handling so a failure reaches the retry loop instead of crashing.
+- Test against `data/messy_data.csv`: the right cleaning result is known. Change it only by editing and rerunning `scripts/make_messy_data.py`.
+- Design decisions and their reasons are in `DECISIONS.md`; read it before changing behavior, and update it when a change sets or drops a rule.
+- How changes reach `main` is in `CONTRIBUTING.md`.
