@@ -50,7 +50,7 @@ def get_dataframe_summary(df: pd.DataFrame) -> str:
     return summary.strip()
 
 
-def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key, agent_function_name):
+def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key, agent_function_name, steps_key=None):
     """
     Execute the generated agent code on the data.
     
@@ -68,11 +68,14 @@ def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key,
         Key to store any error message in.
     agent_function_name : str
         Name of the function to execute from the generated code.
+    steps_key : str, optional
+        If given, the function must return (DataFrame, list of steps); the steps
+        are stored under this key. If None, it must return a DataFrame.
     
     Returns
     -------
     dict
-        Dictionary with result and error keys.
+        Dictionary with result and error keys (and steps_key, if given).
     """
     logger.info("Executing agent code")
     
@@ -86,6 +89,7 @@ def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key,
     # instead of crashing the graph (a syntax error, a missing function, a wrong result).
     agent_error = None
     result = None
+    steps = None
     try:
         local_vars = {}
         global_vars = {}
@@ -97,18 +101,28 @@ def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key,
             raise ValueError(f"Function '{agent_function_name}' not found in generated code.")
 
         result = agent_function(df)
+        if steps_key is not None:
+            if not (isinstance(result, tuple) and len(result) == 2):
+                raise TypeError(f"{agent_function_name}() returned {type(result).__name__}, expected a tuple (cleaned DataFrame, steps list).")
+            result, steps = result
+            if not isinstance(steps, list):
+                raise TypeError(f"{agent_function_name}() returned steps as {type(steps).__name__}, expected a list of dicts.")
         if not isinstance(result, pd.DataFrame):
             raise TypeError(f"{agent_function_name}() returned {type(result).__name__}, expected a pandas DataFrame.")
         result = result.to_dict()
     except Exception as e:
         result = None
+        steps = None
         logger.error(f"Execution failed: {e}")
         agent_error = f"An error occurred during data cleaning: {type(e).__name__}: {e}"
     
-    return {result_key: result, error_key: agent_error}
+    output = {result_key: result, error_key: agent_error}
+    if steps_key is not None:
+        output[steps_key] = steps
+    return output
 
 
-def fix_agent_code(state, code_snippet_key, error_key, llm, prompt_template, function_name, retry_count_key="retry_count"):
+def fix_agent_code(state, code_snippet_key, error_key, llm, prompt_template, function_name, retry_count_key="retry_count", **prompt_vars):
     """
     Fix errors in the generated agent code using the LLM.
     
@@ -128,6 +142,8 @@ def fix_agent_code(state, code_snippet_key, error_key, llm, prompt_template, fun
         Name of the function being fixed.
     retry_count_key : str, optional
         Key in state for tracking retry count. Defaults to "retry_count".
+    **prompt_vars
+        Further values for placeholders in the prompt template.
     
     Returns
     -------
@@ -145,6 +161,7 @@ def fix_agent_code(state, code_snippet_key, error_key, llm, prompt_template, fun
         code_snippet=code_snippet,
         error=error_message,
         function_name=function_name,
+        **prompt_vars,
     )
     
     # Get fixed code from LLM

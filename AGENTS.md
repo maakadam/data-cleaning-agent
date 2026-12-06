@@ -8,6 +8,7 @@ data_cleaning_agent/
   data_cleaning_agent.py   the graph: generate code -> execute -> fix and retry
   utils.py                 code extraction, execution, fix prompt plumbing
   quality_report.py        deterministic pandas profile of a DataFrame, before and after
+  cleaning_instructions.md the cleaning agent's policy, loaded into its prompts at runtime
 app.py                     Streamlit UI
 data/                      sample_data.csv, messy_data.csv (issues planted at known rows)
 scripts/                   make_messy_data.py (regenerates messy_data.csv)
