@@ -92,8 +92,20 @@ def test_impossible_values_from_builtin_rules(report):
 
 def test_outliers(report):
     cols = report["columns"]
-    assert {950000.0, 1200.0} <= set(cols["salary"]["numeric"]["outlier_examples"])
-    assert 48.0 in cols["performance_score"]["numeric"]["outlier_examples"]
+    assert {950000.0, 1200.0} <= set(cols["salary"]["outliers"]["examples"])
+    assert 48.0 in cols["performance_score"]["outliers"]["examples"]
+
+
+def test_every_column_has_the_same_keys(report):
+    keys = [set(c) for c in report["columns"].values()]
+    assert all(k == keys[0] for k in keys)
+
+
+def test_dates_as_text_matter_more_in_several_formats(report):
+    severity = {i["kind"]: i["severity"] for i in report["issues"] if i["column"] == "hire_date"}
+    assert severity["stored_as_text"] == "medium"  # 3 formats
+    one_format = build_quality_report(pd.DataFrame({"d": ["2021-01-05", "2022-03-14", "2023-07-30"]}))
+    assert [i["severity"] for i in one_format["issues"] if i["kind"] == "stored_as_text"] == ["low"]
 
 
 def test_same_report_every_time(messy, report):
@@ -104,7 +116,7 @@ def test_prompt_text_is_compact_and_complete(report):
     text = format_report_for_prompt(report)
     assert len(text) < 4000
     for needle in ("84 rows x 12 columns", "bonus", "numeric (as text)", "datetime (as text)",
-                   "boolean (as text)", "age between 0 and 120", "placeholders"):
+                   "boolean (as text)", "age between 0 and 120", "placeholder", "SERIOUS"):
         assert needle in text
 
 
@@ -142,7 +154,7 @@ def test_compare_reports_lists_what_changed(messy, report):
 
     assert after["shape"] == [80, 10]
     assert ("bonus", "dropped") in by and ("notes", "dropped") in by
-    assert by[(None, "rows")] == "rows 84 -> 80 (4 removed)"
+    assert by[(None, "rows")] == "rows 84 -> 80"
     assert "numeric_text" in by[("salary", "type")]
     assert "datetime64" in by[("hire_date", "type")]
     assert "bool" in by[("is_remote", "type")]

@@ -7,6 +7,9 @@ validation gate (rule checks on the cleaned data).
     report = build_quality_report(df)        # JSON-friendly dict
     text = format_report_for_prompt(report)  # compact text for the LLM
     changes = compare_reports(before, after) # what cleaning changed
+
+Every column profile has the same keys, whatever the column's type; keys that do not
+apply hold empty values (0, [], None). Readers never need to check whether a key exists.
 """
 
 from __future__ import annotations  # `str | None` hints on Python 3.9
@@ -35,20 +38,19 @@ RULES = [
     (re.compile(r"price"), 0, None, "price not negative"),
 ]
 ID_NAME = re.compile(r"(^id$|_id$|^id_|\bid\b)", re.IGNORECASE)
+TEXT_TYPE_LABELS = {"numeric_text": "numbers", "datetime_text": "dates", "boolean_text": "true/false values"}
 
 
 # ---------------------------------------------------------------- helpers
 
 def _py(value):
     """Turn numpy and pandas scalars into plain Python, so the report is JSON-friendly."""
-    if isinstance(value, (np.integer,)):
+    if isinstance(value, np.integer):
         return int(value)
     if isinstance(value, (np.floating, float)):
         return None if np.isnan(value) else round(float(value), 4)
-    if isinstance(value, (np.bool_,)):
+    if isinstance(value, np.bool_):
         return bool(value)
-    if isinstance(value, pd.Timestamp):
-        return value.isoformat()
     return value
 
 
@@ -57,13 +59,17 @@ def _n(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
+def _per_distinct(s: pd.Series, func) -> pd.Series:
+    """Apply func once per distinct value instead of once per row. NaN stays NaN."""
+    mapping = {value: func(value) for value in s.dropna().unique()}
+    return s.map(mapping)
+
+
 def _missing_mask(s: pd.Series) -> pd.Series:
     """True where a value is NaN or a placeholder token such as 'unknown' or '-'."""
-    mask = s.isna()
-    if s.dtype == object:
-        text = s[~mask].astype(str).str.strip().str.lower()
-        mask = mask | s.index.isin(text[text.isin(PLACEHOLDERS)].index)
-    return mask
+    if s.dtype != object:
+        return s.isna()
+    return s.isna() | _per_distinct(s, lambda v: str(v).strip().lower() in PLACEHOLDERS).eq(True)
 
 
 def _parse_numeric_text(s: pd.Series) -> pd.Series:
@@ -83,14 +89,7 @@ def _shape(value: str) -> str:
     return re.sub(r"[A-Za-z]+", "a", re.sub(r"\d+", "9", str(value).strip()))
 
 
-def _format_variants(values: pd.Series) -> dict:
-    """One example per distinct format, most common first."""
-    shapes = values.astype(str).map(_shape)
-    examples = {}
-    for shape in shapes.value_counts().index:
-        examples[shape] = str(values[shapes == shape].iloc[0])
-    return {"count": len(examples), "examples": list(examples.values())[:MAX_EXAMPLES]}
-
+# ---------------------------------------------------------------- column parts
 
 def _infer_type(s: pd.Series, values: pd.Series) -> str:
     """What a column holds, as opposed to how it is stored."""
@@ -115,153 +114,151 @@ def _infer_type(s: pd.Series, values: pd.Series) -> str:
     return "text"
 
 
-def _numeric_stats(x: pd.Series) -> dict:
+def _format_variants(values: pd.Series) -> dict:
+    """How many formats a text column uses, with the most common value of each as example."""
+    counts = values.astype(str).value_counts()
+    shapes = counts.index.map(_shape)
+    totals = counts.groupby(shapes).sum().sort_values(ascending=False, kind="stable")
+    examples = [str(counts[shapes == shape].index[0]) for shape in totals.index[:MAX_EXAMPLES]]
+    return {"count": len(totals), "examples": examples}
+
+
+def _numeric_profile(x: pd.Series) -> tuple[dict, dict]:
+    """(min/median/max, outliers by IQR fences); outliers most extreme first."""
     x = x.dropna()
+    outliers = {"count": 0, "examples": []}
     if x.empty:
-        return {}
-    stats = {"min": _py(x.min()), "median": _py(x.median()), "max": _py(x.max()),
-             "outliers": 0, "outlier_examples": []}
-    if len(x) >= 8:
-        q1, q3 = x.quantile([0.25, 0.75])
-        iqr = q3 - q1
-        if iqr > 0:
-            lower, upper = q1 - IQR_FACTOR * iqr, q3 + IQR_FACTOR * iqr
-            out = x[(x < lower) | (x > upper)]
-            # Most extreme first, measured from the median.
-            out = out.reindex((out - x.median()).abs().sort_values(ascending=False).index)
-            stats.update(lower_fence=_py(lower), upper_fence=_py(upper), outliers=int(len(out)),
-                         outlier_examples=[_py(v) for v in out.head(MAX_EXAMPLES)])
-    return stats
+        return None, outliers
+    stats = {"min": _py(x.min()), "median": _py(x.median()), "max": _py(x.max())}
+    q1, q3 = x.quantile([0.25, 0.75])
+    iqr = q3 - q1
+    if len(x) >= 8 and iqr > 0:
+        lower, upper = q1 - IQR_FACTOR * iqr, q3 + IQR_FACTOR * iqr
+        out = x[(x < lower) | (x > upper)]
+        out = out.reindex((out - x.median()).abs().sort_values(ascending=False).index)
+        stats.update(lower_fence=_py(lower), upper_fence=_py(upper))
+        outliers = {"count": int(len(out)), "examples": [_py(v) for v in out.head(MAX_EXAMPLES)]}
+    return stats, outliers
 
 
-def _rule_violations(name: str, x: pd.Series) -> dict | None:
+def _rule_violations(name: str, x: pd.Series) -> dict:
     for pattern, low, high, label in RULES:
         if pattern.search(name.lower()):
             x = x.dropna()
-            bad = x[(x < low) | ((x > high) if high is not None else False)]
-            return {"rule": label, "count": int(len(bad)),
-                    "examples": [_py(v) for v in bad.head(MAX_EXAMPLES)]}
-    return None
+            bad = x[(x < low) | (x > (high if high is not None else np.inf))]
+            return {"rule": label, "count": int(len(bad)), "examples": [_py(v) for v in bad.head(MAX_EXAMPLES)]}
+    return {"rule": None, "count": 0, "examples": []}
 
 
-def _text_issues(values: pd.Series) -> dict:
-    """Stray whitespace and spelling variants ('Sales', ' sales ', 'SALES', 'I.T.' vs 'IT')."""
-    text = values.astype(str)
-    whitespace = int(((text != text.str.strip()) | text.str.contains(r"\s{2,}")).sum())
-    key = text.str.lower().str.replace(r"[^0-9a-z]", "", regex=True)
-    groups = []
-    for _, members in text.groupby(key):
-        counts = members.value_counts()
-        if len(counts) > 1:
-            groups.append({str(k): int(v) for k, v in counts.items()})
+def _text_profile(values: pd.Series) -> dict:
+    """Stray spaces, spelling variants ('Sales', ' sales ', 'SALES', 'I.T.' vs 'IT'),
+    and for categorical columns the top values and values seen once.
+    Works on distinct values with their counts, not on every row."""
+    counts = values.astype(str).value_counts()
+    distinct = counts.index.to_series()
+    stray = (distinct != distinct.str.strip()) | distinct.str.contains(r"\s{2,}")
+    key = distinct.str.lower().str.replace(r"[^0-9a-z]", "", regex=True)
+
+    groups = [{str(k): int(v) for k, v in members.items()}
+              for _, members in counts.groupby(key.values) if len(members) > 1]
     groups.sort(key=lambda g: -sum(g.values()))
-    return {"whitespace": whitespace, "variant_groups": groups[:10], "variant_group_count": len(groups)}
 
-
-def _id_column(df: pd.DataFrame) -> str | None:
-    """A column named like an ID whose values are mostly unique."""
-    for col in df.columns:
-        values = df[col].dropna()
-        if ID_NAME.search(str(col)) and len(values) and values.nunique() / len(values) >= 0.9:
-            return col
-    return None
+    categorical = len(counts) <= 50 and len(counts) / len(values) <= 0.5
+    in_groups = {v for g in groups for v in g}
+    rare = [str(v) for v, c in counts.items() if c == 1 and str(v) not in in_groups]
+    return {
+        "text": {"whitespace": int(counts[stray.values].sum()),
+                 "variant_groups": groups[:10], "variant_group_count": len(groups)},
+        "categorical": bool(categorical),
+        "top_values": {str(k): int(v) for k, v in counts.head(MAX_EXAMPLES).items()} if categorical else {},
+        # "rare" only means something when most values repeat
+        "rare_values": rare[:10] if categorical and len(rare) < len(counts) else [],
+    }
 
 
 # ---------------------------------------------------------------- report
 
-def profile_column(s: pd.Series, missing_limit: float = MISSING_LIMIT) -> dict:
-    """Everything the report knows about one column."""
-    n = len(s)
+def profile_column(s: pd.Series) -> dict:
+    """Everything the report knows about one column. Same keys for every column."""
     mask = _missing_mask(s)
     values = s[~mask]
-    placeholders = int(mask.sum() - s.isna().sum())
     inferred = _infer_type(s, values)
     info = {
         "dtype": str(s.dtype),
         "inferred_type": inferred,
         "missing_count": int(mask.sum()),
-        "missing_pct": round(mask.mean() * 100, 1) if n else 0.0,
-        "placeholder_count": placeholders,
+        "missing_pct": round(mask.mean() * 100, 1) if len(s) else 0.0,
+        "placeholder_count": int(mask.sum() - s.isna().sum()),
         "unique": int(values.nunique()),
+        "format_variants": {"count": 0, "examples": []},
+        "distinct_values": [],
+        "date_range": None,
+        "numeric": None,
+        "outliers": {"count": 0, "examples": []},
+        "rule_violations": {"rule": None, "count": 0, "examples": []},
+        "text": {"whitespace": 0, "variant_groups": [], "variant_group_count": 0},
+        "categorical": False,
+        "top_values": {},
+        "rare_values": [],
     }
 
-    numeric = None
-    if inferred == "numeric":
-        numeric = values.astype(float)
-    elif inferred == "numeric_text":
-        numeric = _parse_numeric_text(values)
+    if inferred in ("numeric_text", "datetime_text"):
         info["format_variants"] = _format_variants(values)
-    elif inferred == "datetime_text":
-        dates = _parse_dates(values).dropna()
-        info["format_variants"] = _format_variants(values)
-        if not dates.empty:
-            info["date_range"] = [dates.min().date().isoformat(), dates.max().date().isoformat()]
-    elif inferred == "datetime":
-        if not values.empty:
-            info["date_range"] = [values.min().date().isoformat(), values.max().date().isoformat()]
-    elif inferred == "boolean_text":
+    if inferred == "boolean_text":
         info["distinct_values"] = sorted(values.astype(str).str.strip().unique().tolist())
-
-    if numeric is not None:
-        info["numeric"] = _numeric_stats(numeric)
-        rule = _rule_violations(str(s.name), numeric)
-        if rule:
-            info["rule_violations"] = rule
-
+    if inferred in ("datetime", "datetime_text") and not values.empty:
+        dates = (_parse_dates(values) if inferred == "datetime_text" else values).dropna()
+        info["date_range"] = [dates.min().date().isoformat(), dates.max().date().isoformat()]
+    if inferred in ("numeric", "numeric_text"):
+        x = values.astype(float) if inferred == "numeric" else _parse_numeric_text(values)
+        info["numeric"], info["outliers"] = _numeric_profile(x)
+        info["rule_violations"] = _rule_violations(str(s.name), x)
     if inferred == "text" and not values.empty:
-        info["text"] = _text_issues(values)
-        categorical = values.nunique() <= 50 and values.nunique() / len(values) <= 0.5
-        info["categorical"] = bool(categorical)
-        if categorical:
-            counts = values.astype(str).value_counts()
-            info["top_values"] = {str(k): int(v) for k, v in counts.head(MAX_EXAMPLES).items()}
-            in_groups = {v for g in info["text"]["variant_groups"] for v in g}
-            rare = [str(v) for v, c in counts.items() if c == 1 and str(v) not in in_groups]
-            if len(rare) < len(counts):  # only "rare" if most values repeat
-                info["rare_values"] = rare[:10]
+        info.update(_text_profile(values))
     return info
 
 
 def build_quality_report(df: pd.DataFrame, missing_limit: float = MISSING_LIMIT) -> dict:
     """Profile a DataFrame. Returns a JSON-friendly dict with a flat list of issues."""
-    columns = {str(col): profile_column(df[col], missing_limit) for col in df.columns}
-
     exact = int(df.duplicated().sum())
-    normalized = df.apply(lambda s: s.where(s.isna(), s.astype(str).str.strip().str.lower())
+    normalized = df.apply(lambda s: _per_distinct(s, lambda v: str(v).strip().lower())
                           if s.dtype == object else s)
-    near = int(normalized.duplicated().sum()) - exact
-    id_col = _id_column(df)
-    duplicates = {"exact": exact, "near": near, "id_column": id_col,
-                  "duplicate_ids": int(df[id_col].dropna().duplicated().sum()) if id_col else 0}
+    id_col = next((col for col in df.columns if ID_NAME.search(str(col))
+                   and df[col].notna().any()
+                   and df[col].nunique() / df[col].notna().sum() >= 0.9), None)
 
     report = {
         "shape": [int(df.shape[0]), int(df.shape[1])],
         "missing_limit_pct": round(missing_limit * 100, 1),
-        "duplicates": duplicates,
-        "columns": columns,
+        "duplicates": {
+            "exact": exact,
+            "near": int(normalized.duplicated().sum()) - exact,
+            "id_column": id_col,
+            "duplicate_ids": int(df[id_col].dropna().duplicated().sum()) if id_col else 0,
+        },
+        "columns": {str(col): profile_column(df[col]) for col in df.columns},
     }
     report["issues"] = _issues(report)
     return report
 
 
 def _issues(report: dict) -> list[dict]:
-    """Flat list of problems, most serious first. Each: severity, column, kind, message."""
+    """Flat list of problems, most serious first. Each: severity, column, kind, message.
+    This is the one place findings are worded; the UI and the prompt both use it."""
     issues = []
-    limit = report["missing_limit_pct"]
 
     def add(severity, column, kind, message):
         issues.append({"severity": severity, "column": column, "kind": kind, "message": message})
 
-    d = report["duplicates"]
+    d, limit = report["duplicates"], report["missing_limit_pct"]
     if d["exact"]:
-        add("high", None, "duplicate_rows", f"{_n(d['exact'], 'exact duplicate row')}")
+        add("high", None, "duplicate_rows", _n(d["exact"], "exact duplicate row"))
     if d["near"]:
         add("medium", None, "near_duplicate_rows",
             f"{_n(d['near'], 'row')} duplicating others once case and spacing are ignored")
     if d["duplicate_ids"]:
         add("high", d["id_column"], "duplicate_ids", f"{_n(d['duplicate_ids'], 'repeated value')} in ID column")
 
-    labels = {"numeric_text": "numbers", "datetime_text": "dates", "boolean_text": "true/false values"}
     for col, c in report["columns"].items():
         if c["missing_pct"] > limit:
             add("high", col, "sparse_column", f"{c['missing_pct']}% missing (over the {limit:g}% limit)")
@@ -270,24 +267,26 @@ def _issues(report: dict) -> list[dict]:
         if c["placeholder_count"]:
             add("medium", col, "placeholder_missing",
                 f"{_n(c['placeholder_count'], 'placeholder value')} (like 'unknown' or '-') that mean missing")
-        if c["inferred_type"] in labels:
-            fmt = c.get("format_variants")
-            extra = f" in {fmt['count']} formats" if fmt and fmt["count"] > 1 else ""
-            add("medium", col, "stored_as_text", f"{labels[c['inferred_type']]} stored as text{extra}")
-        rule = c.get("rule_violations")
-        if rule and rule["count"]:
+        if c["inferred_type"] in TEXT_TYPE_LABELS:
+            formats = c["format_variants"]["count"]
+            # one consistent format is easy to convert; several formats are the real problem
+            add("medium" if formats > 1 or c["inferred_type"] == "boolean_text" else "low", col,
+                "stored_as_text", f"{TEXT_TYPE_LABELS[c['inferred_type']]} stored as text"
+                + (f" in {formats} formats: {c['format_variants']['examples']}" if formats > 1 else ""))
+        if c["rule_violations"]["count"]:
+            rule = c["rule_violations"]
             add("high", col, "impossible_values",
                 f"{_n(rule['count'], 'value')} breaking '{rule['rule']}': {rule['examples']}")
-        num = c.get("numeric", {})
-        if num.get("outliers"):
-            add("medium", col, "outliers", f"{_n(num['outliers'], 'outlier')} (IQR): {num['outlier_examples']}")
-        text = c.get("text", {})
-        if text.get("variant_group_count"):
+        if c["outliers"]["count"]:
+            add("medium", col, "outliers",
+                f"{_n(c['outliers']['count'], 'outlier')} (IQR): {c['outliers']['examples']}")
+        if c["text"]["variant_group_count"]:
+            groups = [list(g) for g in c["text"]["variant_groups"][:3]]
             add("medium", col, "spelling_variants",
-                f"{_n(text['variant_group_count'], 'value')} written several ways, e.g. {list(text['variant_groups'][0])}")
-        if text.get("whitespace"):
-            add("low", col, "whitespace", f"{_n(text['whitespace'], 'value')} with stray spaces")
-        if c.get("rare_values"):
+                f"{_n(c['text']['variant_group_count'], 'value')} written several ways: {groups}")
+        if c["text"]["whitespace"]:
+            add("low", col, "whitespace", f"{_n(c['text']['whitespace'], 'value')} with stray spaces")
+        if c["rare_values"]:
             add("low", col, "rare_values", f"values seen once (possible variants): {c['rare_values']}")
 
     order = {"high": 0, "medium": 1, "low": 2}
@@ -296,98 +295,81 @@ def _issues(report: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- prompt text
 
-def format_report_for_prompt(report: dict) -> str:
-    """Compact text version of the report for the LLM. Examples are capped to keep it short."""
-    rows, cols = report["shape"]
-    d = report["duplicates"]
-    lines = [f"Shape: {rows} rows x {cols} columns",
-             f"Duplicates: {d['exact']} exact, {d['near']} near (differ only in case/spacing)"
-             + (f", {d['duplicate_ids']} repeated IDs in '{d['id_column']}'" if d["id_column"] else ""),
-             "", "Columns:"]
-    for col, c in report["columns"].items():
-        parts = [f"stored {c['dtype']}"]
-        if c["inferred_type"] not in ("numeric", "text", c["dtype"]):
-            parts.append(f"holds {c['inferred_type'].replace('_text', ' (as text)')}")
-        parts.append(f"missing {c['missing_pct']}%"
-                     + (f" incl. {c['placeholder_count']} placeholders" if c["placeholder_count"] else ""))
-        if "format_variants" in c and c["format_variants"]["count"] > 1:
-            parts.append(f"{c['format_variants']['count']} formats e.g. {c['format_variants']['examples']}")
-        if "distinct_values" in c:
-            parts.append(f"values {c['distinct_values']}")
-        if "date_range" in c:
-            parts.append(f"range {c['date_range'][0]} to {c['date_range'][1]}")
-        num = c.get("numeric")
-        if num:
-            parts.append(f"min {num['min']}, median {num['median']}, max {num['max']}")
-            if num.get("outliers"):
-                parts.append(f"{num['outliers']} outliers e.g. {num['outlier_examples']}")
-        rule = c.get("rule_violations")
-        if rule and rule["count"]:
-            parts.append(f"{rule['count']} break '{rule['rule']}' e.g. {rule['examples']}")
-        if "top_values" in c:
-            parts.append(f"{c['unique']} distinct, top {list(c['top_values'])}")
-        elif c["inferred_type"] == "text":
-            parts.append(f"{c['unique']} distinct")
-        text = c.get("text", {})
-        if text.get("variant_group_count"):
-            parts.append(f"variants {text['variant_groups'][:3]}")
-        if text.get("whitespace"):
-            parts.append(f"{text['whitespace']} with stray spaces")
-        if c.get("rare_values"):
-            parts.append(f"seen once {c['rare_values']}")
-        lines.append(f"- {col}: " + " | ".join(parts))
+def _column_facts(c: dict) -> list[str]:
+    """Neutral facts about a column; problems come from the issue messages instead."""
+    facts = [f"stored {c['dtype']}"]
+    if c["inferred_type"] in TEXT_TYPE_LABELS or c["inferred_type"] == "empty":
+        facts.append(f"holds {c['inferred_type'].replace('_text', ' (as text)')}")
+    if c["format_variants"]["count"] == 1:
+        facts.append(f"e.g. {c['format_variants']['examples'][0]!r}")
+    if c["distinct_values"]:
+        facts.append(f"values {c['distinct_values']}")
+    if c["date_range"]:
+        facts.append(f"range {c['date_range'][0]} to {c['date_range'][1]}")
+    if c["numeric"]:
+        facts.append(f"min {c['numeric']['min']}, median {c['numeric']['median']}, max {c['numeric']['max']}")
+    if c["inferred_type"] == "text":
+        facts.append(f"{c['unique']} distinct" + (f", top {list(c['top_values'])}" if c["top_values"] else ""))
+    return facts
 
-    high = [i for i in report["issues"] if i["severity"] == "high"]
-    if high:
-        lines += ["", "Serious issues:"] + [f"- {i['column'] or 'rows'}: {i['message']}" for i in high]
+
+def format_report_for_prompt(report: dict) -> str:
+    """Compact text version of the report for the LLM: facts per column plus that
+    column's issues. Serious issues are marked."""
+    def worded(issue):
+        return ("SERIOUS: " if issue["severity"] == "high" else "") + issue["message"]
+
+    by_column = {}
+    for issue in report["issues"]:
+        by_column.setdefault(issue["column"], []).append(worded(issue))
+
+    rows, cols = report["shape"]
+    lines = [f"Shape: {rows} rows x {cols} columns"]
+    lines += [f"Rows: {message}" for message in by_column.get(None, [])]
+    lines += ["", "Columns:"]
+    for col, c in report["columns"].items():
+        lines.append(f"- {col}: " + " | ".join(_column_facts(c) + by_column.get(col, [])))
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- before vs after
 
+# (kind, label, how to read it from a report or a column profile)
+DATASET_METRICS = [
+    ("rows", "rows", lambda r: r["shape"][0]),
+    ("exact", "exact duplicates", lambda r: r["duplicates"]["exact"]),
+    ("near", "near duplicates", lambda r: r["duplicates"]["near"]),
+    ("duplicate_ids", "repeated IDs", lambda r: r["duplicates"]["duplicate_ids"]),
+]
+COLUMN_METRICS = [
+    ("type", "type", lambda c: f"{c['dtype']} ({c['inferred_type']})"),
+    ("missing", "missing", lambda c: c["missing_count"]),
+    ("distinct", "distinct values", lambda c: c["unique"] if c["categorical"] else None),
+    ("outliers", "outliers", lambda c: c["outliers"]["count"]),
+    ("impossible_values", "impossible values", lambda c: c["rule_violations"]["count"]),
+    ("spelling_variants", "values written several ways", lambda c: c["text"]["variant_group_count"]),
+    ("whitespace", "stray spaces", lambda c: c["text"]["whitespace"]),
+]
+
+
+def _changed(metrics, before, after, column=None) -> list[dict]:
+    changes = []
+    for kind, label, read in metrics:
+        a, b = read(before), read(after)
+        if a != b and a is not None and b is not None:
+            changes.append({"column": column, "kind": kind, "message": f"{label} {a} -> {b}"})
+    return changes
+
+
 def compare_reports(before: dict, after: dict) -> list[dict]:
     """What changed between two reports. Each change: column, kind, message."""
-    changes = []
-
-    def add(column, kind, message):
-        changes.append({"column": column, "kind": kind, "message": message})
-
-    r0, r1 = before["shape"][0], after["shape"][0]
-    if r0 != r1:
-        add(None, "rows", f"rows {r0} -> {r1} ({r0 - r1} removed)" if r1 < r0 else f"rows {r0} -> {r1}")
-    for key, label in (("exact", "exact duplicates"), ("near", "near duplicates"),
-                       ("duplicate_ids", "repeated IDs")):
-        a, b = before["duplicates"][key], after["duplicates"][key]
-        if a != b:
-            add(None, key, f"{label} {a} -> {b}")
-
     cols0, cols1 = before["columns"], after["columns"]
-    for col in cols0:
-        if col not in cols1:
-            add(col, "dropped", f"dropped column (was {cols0[col]['missing_pct']}% missing)")
-    for col in cols1:
-        if col not in cols0:
-            add(col, "added", f"added column ({cols1[col]['dtype']})")
-
+    changes = _changed(DATASET_METRICS, before, after)
+    changes += [{"column": col, "kind": "dropped",
+                 "message": f"dropped column (was {cols0[col]['missing_pct']}% missing)"}
+                for col in cols0 if col not in cols1]
+    changes += [{"column": col, "kind": "added", "message": f"added column ({cols1[col]['dtype']})"}
+                for col in cols1 if col not in cols0]
     for col in (c for c in cols0 if c in cols1):
-        a, b = cols0[col], cols1[col]
-        if a["dtype"] != b["dtype"] or a["inferred_type"] != b["inferred_type"]:
-            add(col, "type", f"type {a['dtype']} ({a['inferred_type']}) -> {b['dtype']} ({b['inferred_type']})")
-        if a["missing_count"] != b["missing_count"]:
-            add(col, "missing", f"missing {a['missing_count']} -> {b['missing_count']}")
-        if a["unique"] != b["unique"] and (a.get("categorical") or b.get("categorical")):
-            add(col, "distinct", f"distinct values {a['unique']} -> {b['unique']}")
-        o0, o1 = a.get("numeric", {}).get("outliers", 0), b.get("numeric", {}).get("outliers", 0)
-        if o0 != o1:
-            add(col, "outliers", f"outliers {o0} -> {o1}")
-        v0 = a.get("rule_violations", {}).get("count", 0)
-        v1 = b.get("rule_violations", {}).get("count", 0)
-        if v0 != v1:
-            add(col, "impossible_values", f"impossible values {v0} -> {v1}")
-        t0, t1 = a.get("text", {}), b.get("text", {})
-        if t0.get("variant_group_count", 0) != t1.get("variant_group_count", 0):
-            add(col, "spelling_variants",
-                f"values written several ways {t0.get('variant_group_count', 0)} -> {t1.get('variant_group_count', 0)}")
-        if t0.get("whitespace", 0) != t1.get("whitespace", 0):
-            add(col, "whitespace", f"stray spaces {t0.get('whitespace', 0)} -> {t1.get('whitespace', 0)}")
+        changes += _changed(COLUMN_METRICS, cols0[col], cols1[col], column=col)
     return changes
