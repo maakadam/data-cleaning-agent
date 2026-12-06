@@ -16,11 +16,13 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 ## Agent
 - **A validation gate after the code runs.** Rule checks on the after-report (no column over the missing limit survives, no new missing values, limited row loss) turn failures into errors that feed the retry loop. The baseline's generated code inverted the 40% rule (`dropna(thresh=...)` dropped only columns over 60% missing), and nothing caught it.
 - **Cleaning features:** outliers, type and text standardization (before deduplication, so near duplicates collapse), impossible values, and imputation that flags what it filled.
+- **The cleaning agent's instructions live in their own file**, loaded into its prompt at runtime, not in Python strings: the cleaning policy can then be read and changed as text, works with any model, and can be shown in the UI. The file is not named `AGENTS.md`, since coding assistants read that file and would take the cleaning rules as instructions to them.
 
 ## Safety
 - **Local only, so light hardening.** Generated code runs with `exec()`. Since only the user uploads files, the guard is try/except, a timeout and a scan that allows only safe imports. A public deploy would need the code run in a subprocess without the API key in its environment.
 
 ## Repo
-- **`main` takes changes only through PRs**, one per piece of work, rebased onto `main` and merged with a merge commit so each step shows as one unit. `deny` rules in `.claude/settings.json` block direct and force pushes from Claude.
+- **AGENTS.md is for coding assistants, and tool-neutral.** It describes how the code works, for any assistant (Codex, Cursor, Claude Code and others); the workflow for changes is in `CONTRIBUTING.md`, for people and tools alike.
+- **`main` takes changes only through PRs**, one per piece of work, rebased onto `main` and merged with a merge commit so each step shows as one unit. The repo is private on a free plan, so GitHub cannot enforce this; `deny` rules in `.claude/settings.json` block direct and force pushes from Claude Code as a local guard.
 - **The credentials check is a script.** `scripts/check_credentials.py` looks for the OpenAI key (its exact value, loaded from `.env` without printing it, and the `sk-` key pattern) in the diff and commit messages, and fails if `.env` is tracked.
 - **Test data is generated.** `data/messy_data.csv` comes from a seeded script that plants each issue at a known row, so the right cleaning result is known.
