@@ -177,3 +177,8 @@ def test_cap_pulls_values_to_the_fences_and_keeps_rows(messy):
 
 def test_drop_removes_outlier_rows(messy):
     assert after(messy, "drop")["shape"][0] < 80
+
+
+def test_capping_shows_as_a_range_change(messy, before):
+    changes = {(c["column"], c["kind"]): c["message"] for c in compare_reports(before, after(messy, "cap"))}
+    assert changes[("salary", "range")] == "range 1,200 to 950,000 -> 4,150 to 100,150"

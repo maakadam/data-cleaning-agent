@@ -332,6 +332,14 @@ def format_report_for_prompt(report: dict) -> str:
 
 # ---------------------------------------------------------------- before vs after
 
+def _range(c: dict):
+    """min to max of a numeric column, so capping shows even when the outlier count does not."""
+    if not c["numeric"]:
+        return None
+    fmt = lambda v: f"{v:,.2f}".rstrip("0").rstrip(".")
+    return f"{fmt(c['numeric']['min'])} to {fmt(c['numeric']['max'])}"
+
+
 # (kind, label, how to read it from a report or a column profile)
 DATASET_METRICS = [
     ("rows", "rows", lambda r: r["shape"][0]),
@@ -343,6 +351,7 @@ COLUMN_METRICS = [
     ("type", "type", lambda c: f"{c['dtype']} ({c['inferred_type']})"),
     ("missing", "missing", lambda c: c["missing_count"]),
     ("distinct", "distinct values", lambda c: c["unique"] if c["categorical"] else None),
+    ("range", "range", _range),
     ("outliers", "outliers", lambda c: c["outliers"]["count"]),
     ("impossible_values", "impossible values", lambda c: c["rule_violations"]["count"]),
     ("spelling_variants", "values written several ways", lambda c: c["text"]["variant_group_count"]),
