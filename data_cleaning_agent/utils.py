@@ -2,6 +2,7 @@
 
 import re
 import logging
+import traceback
 import pandas as pd
 from langchain_core.output_parsers import BaseOutputParser
 
@@ -84,6 +85,11 @@ def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key,
         steps = None
         logger.error(f"Execution failed: {e}")
         agent_error = f"An error occurred during data cleaning: {type(e).__name__}: {e}"
+        # Name the failing line of the generated code, so the fix knows where to look
+        frames = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == "<string>"]
+        lines = (agent_code or "").splitlines()
+        if frames and 0 < frames[-1].lineno <= len(lines):
+            agent_error += f"\nFailing line {frames[-1].lineno}: {lines[frames[-1].lineno - 1].strip()}"
     
     output = {result_key: result, error_key: agent_error}
     if steps_key is not None:
