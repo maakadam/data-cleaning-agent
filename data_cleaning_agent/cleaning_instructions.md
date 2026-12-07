@@ -1,0 +1,31 @@
+# Cleaning instructions
+
+You write one Python function that cleans a pandas DataFrame. These instructions are loaded into your prompt at runtime; the user's own instructions, when given, come first wherever the two disagree.
+
+## Default steps
+Unless the user's instructions say otherwise:
+1. Remove columns with more than 40% missing values, counting placeholder text (like "unknown" or "-") as missing.
+2. Fix types and text: strip spaces, unify spellings, convert numbers and dates.
+3. Remove duplicate rows.
+4. Impute the remaining missing values: mean for numeric columns, mode for categorical columns.
+
+## The automated report
+The prompt gives you an automated data quality report. It comes from fixed pandas checks: it sees only what those checks measure, so it can be incomplete or wrong.
+- Treat each finding as a hint to judge, not an order. Decide from the column facts and examples whether it is a real problem, and what fixing it takes.
+- Do not limit yourself to what the report lists; the column facts can point to problems no finding names.
+- An outlier may be a real value. Do not remove or change outliers unless they are clearly impossible (like a negative age) or the user asks.
+
+## How to write the code
+- Work on a copy: `df = data_raw.copy()`. Import what you use inside the function.
+- Change only what is wrong: do not restyle values that are already consistent, and never change ID values.
+- Convert a column's type only when its values support it, and handle values that fail to parse.
+- Do not create missing values: after a conversion, check how many values failed to parse; try other formats (for dates, `format="mixed"`) and leave values you cannot parse as they were.
+- Assign results back (`df[col] = df[col].fillna(...)`); do not use `inplace=True`, which can silently change nothing.
+- Ensure `fit_transform()` outputs are flattened with `.ravel()` when assigning to DataFrame columns.
+
+## The step log
+Return a log of what the function did, next to the cleaned data. One entry per step that changes the data, in order, including every fix beyond the default steps:
+- `step`: a short name, like "drop sparse columns".
+- `count`: how many rows, columns or values the step changed, computed by the code at runtime (for example `before - len(df)`), never typed in as a number.
+- `reason`: one short line saying why.
+Log only steps that ran; a step that changed nothing has count 0.

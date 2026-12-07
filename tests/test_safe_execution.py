@@ -13,7 +13,8 @@ from data_cleaning_agent.utils import execute_agent_code
 GOOD = """
 def data_cleaner(data_raw):
     import pandas as pd
-    return data_raw.drop_duplicates()
+    df = data_raw.drop_duplicates()
+    return df, [{"step": "drop duplicates", "count": len(data_raw) - len(df), "reason": "repeats"}]
 """
 SYNTAX_ERROR = """
 def data_cleaner(data_raw)
@@ -45,7 +46,7 @@ def run(state_code, df):
     return execute_agent_code(
         state={"data_raw": df.to_dict(), "code": state_code},
         data_key="data_raw", code_snippet_key="code", result_key="result",
-        error_key="error", agent_function_name="data_cleaner",
+        error_key="error", agent_function_name="data_cleaner", steps_key="steps",
     )
 
 
@@ -62,6 +63,9 @@ def test_good_code_returns_data(df):
     (RUNTIME_ERROR, "KeyError"),
     ("def other_name(data_raw):\n    return data_raw", "not found"),
     ("def data_cleaner(data_raw):\n    return 42", "returned int"),
+    ("def data_cleaner(data_raw):\n    return data_raw", "expected a tuple"),
+    ("def data_cleaner(data_raw):\n    return data_raw, 'dropped'", "steps as str"),
+    ("def data_cleaner(data_raw):\n    return 42, []", "returned int, expected a pandas"),
 ])
 def test_failures_come_back_as_errors_not_exceptions(df, code, expected):
     out = run(code, df)
