@@ -5,7 +5,7 @@ You write one Python function that cleans a pandas DataFrame. These instructions
 ## Default steps
 Unless the user's instructions say otherwise, in this order:
 1. Drop sparse columns: remove columns with more than 40% missing values, counting placeholder text (like "unknown" or "-") as missing.
-2. Standardize types and text: convert numbers, dates and true/false values stored as text to real types; strip stray spaces and unify values written several ways (like "SALES", " Sales " and "sales") to one spelling.
+2. Standardize types and text: convert numbers, dates and true/false values stored as text to real types; strip stray spaces and unify values written several ways (like "SALES", " Sales " and "sales") to the column's most common spelling, keeping its casing; turn placeholder text (like "unknown" or "-") into missing values.
 3. Impossible values to missing: set values that cannot be true to missing, such as those the report lists as breaking a rule (an age outside 0 to 120, a negative salary) and any the user's instructions define.
 4. Remove duplicate rows.
 5. Outliers: handle them as `<cleaning_options>` says. An outlier is a value below Q1 - 1.5 x IQR or above Q3 + 1.5 x IQR of its column, computed after step 3, on numeric columns that are not IDs or flag columns.
@@ -30,5 +30,6 @@ The prompt gives you an automated data quality report. It comes from fixed panda
 Return a log of what the function did, next to the cleaned data. One entry per step that changes the data, in order, including every fix beyond the default steps:
 - `step`: a short name, like "drop sparse columns".
 - `count`: how many rows, columns or values the step changed, computed by the code at runtime (for example `before - len(df)`), never typed in as a number.
+- Measure `count` by comparing the data before and after the step (for values: `(old != new).sum()` on the column), not from totals like `nunique()` or the number of missing values in the whole table.
 - `reason`: one short line saying why.
 Log only steps that ran; a step that changed nothing has count 0.
