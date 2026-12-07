@@ -17,13 +17,19 @@ if uploaded_file:
     # Load data
     df_raw = pd.read_csv(uploaded_file)
     
+    outlier_action = st.selectbox(
+        "Outliers", ["flag", "cap", "drop"],
+        format_func={"flag": "Flag them (new _outlier column)", "cap": "Cap them at the IQR fences",
+                     "drop": "Drop their rows"}.get,
+    )
+
     # Clean button
     if st.button("Clean Data"):
         with st.spinner("Cleaning..."):
             llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
             agent = LightweightDataCleaningAgent(model=llm, log=True)
             try:
-                agent.invoke_agent(data_raw=df_raw)
+                agent.invoke_agent(data_raw=df_raw, outlier_action=outlier_action)
             except Exception as e:  # the LLM call itself failed: no key, no network, rate limit
                 st.error(f"Could not reach the language model: {type(e).__name__}: {e}")
                 st.stop()
