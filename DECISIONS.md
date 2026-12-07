@@ -4,13 +4,13 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 
 ## What the user sees
 - **Before, what the agent did, after.** The app shows what the data looked like, what the agent changed and why, and the result.
-- **What changed comes from code; why comes from the model.** A pandas quality report runs before and after; comparing the two gives the list of changes for free and truthfully. The generated function also returns a short step log with counts computed at runtime and a one-line reason per step. The comparison checks the log: a step the log claims but the data does not show is flagged.
+- **What changed comes from code; why comes from the model.** A pandas quality report runs before and after; comparing the two gives the list of changes for free and truthfully. The generated function also returns a short step log with counts computed at runtime and a one-line reason per step. The app shows the log as the agent's own account, next to the measured changes, and says to trust the measured ones where they differ: in the first real run the log's counts were computed at runtime but measured the wrong things.
 - **No separate planning call.** An LLM plan before the code (with approval) would add a call, latency and a pause in the graph, for little gain when the plan is usually accepted. It can come back later as an optional toggle.
 
 ## Quality report
 - **Deterministic and free.** Plain pandas, no LLM: the same data always gives the same report. It feeds the UI and the prompts (replacing the thin dtype + missing % summary).
 - **Placeholder tokens count as missing.** A fixed list (`unknown`, `-`, `n/a`, `na`, `none`, `null`, `?`, empty), since pandas reads them as values.
-- **Outliers by IQR x 1.5.** The textbook rule, for reporting; what happens to outliers (flag, cap or drop) is the user's choice.
+- **Outliers by IQR x 1.5.** The textbook rule, for reporting; what happens to outliers (flag, cap or drop) is the user's choice. The before/after comparison also shows each numeric column's range, since after capping and imputing the fences move and the outlier count alone can hide the capping.
 - **Impossible values from two sources.** Built-in rules by column name (`age` 0 to 120; experience, salary, price not negative) plus the user's instructions for anything else, such as cross-column checks.
 - **Findings are hints, not orders.** The report sees only what pandas can measure, so the model must not treat it as a checklist (fixing only what is listed) or as orders (removing every flagged outlier). The prompt therefore gets the findings without severity labels (severity is our guess, kept for the UI) and instructions that call the report automated checks that can be incomplete or wrong: the model decides each finding and looks beyond it.
 

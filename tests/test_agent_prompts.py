@@ -124,3 +124,13 @@ def test_failed_cleaning_has_no_step_log(messy):
     agent, _ = run_agent(messy, RETURNS_ONLY_DATA, max_retries=1)
     assert agent.get_data_cleaned() is None
     assert agent.get_cleaning_steps() is None
+
+
+def test_log_file_holds_the_latest_code_as_utf8(messy, tmp_path):
+    llm = RecordingLLM(responses=[f"```python\n{a}\n```" for a in (RETURNS_ONLY_DATA, CLEANER + "# ö\n")],
+                       prompts=[])
+    agent = LightweightDataCleaningAgent(model=llm, log=True, log_path=str(tmp_path))
+    agent.invoke_agent(messy)
+    assert agent.get_error() is None
+    assert (tmp_path / "data_cleaner.py").read_text(encoding="utf-8") == agent.get_data_cleaner_function()
+    assert "# ö" in agent.get_data_cleaner_function()

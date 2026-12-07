@@ -215,6 +215,16 @@ def make_lightweight_data_cleaning_agent(
 
     cleaning_instructions = load_cleaning_instructions()
 
+    def save_code(code):
+        """Write the latest code to the log file (after the first attempt and after each fix)."""
+        if not log:
+            return None
+        file_path = os.path.join(log_path, file_name)
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(code)
+        logger.info(f"Code saved to: {file_path}")
+        return file_path
+
     def cleaning_options(state) -> str:
         return OUTLIER_ACTIONS[state.get("outlier_action") or "flag"]
 
@@ -294,13 +304,7 @@ def make_lightweight_data_cleaning_agent(
             "quality_report": quality_report,
         })
         
-        # Simple logging if enabled
-        file_path = None
-        if log:
-            file_path = os.path.join(log_path, file_name)
-            with open(file_path, 'w') as f:
-                f.write(response)
-            logger.info(f"Code saved to: {file_path}")
+        file_path = save_code(response)
    
         return {
             "data_cleaner_function": response,
@@ -361,7 +365,7 @@ def make_lightweight_data_cleaning_agent(
         Return Python code in ```python``` format with the corrected function definition.
         """)
 
-        return fix_agent_code(
+        fixed = fix_agent_code(
             state=state,
             code_snippet_key="data_cleaner_function",
             error_key="data_cleaner_error",
@@ -374,6 +378,8 @@ def make_lightweight_data_cleaning_agent(
             user_instructions=state.get("user_instructions") or NO_USER_INSTRUCTIONS,
             quality_report=state.get("quality_report"),
         )
+        save_code(fixed["data_cleaner_function"])
+        return fixed
 
     # Build the workflow graph
     workflow = StateGraph(GraphState)
