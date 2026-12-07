@@ -19,6 +19,7 @@ The prompt gives you an automated data quality report. It comes from fixed panda
 
 ## How to write the code
 - Work on a copy: `df = data_raw.copy()`. Import what you use inside the function.
+- The report describes the raw data, so it still lists columns step 1 drops: after step 1, touch only columns still in `df`.
 - Change only what is wrong: do not restyle values that are already consistent, and never change ID values.
 - Flag columns (`_imputed`, `_outlier`) record what the code did: do not clean, impute or check them for outliers.
 - Convert a column's type only when its values support it, and handle values that fail to parse.
