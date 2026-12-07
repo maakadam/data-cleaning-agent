@@ -19,37 +19,6 @@ class PythonOutputParser(BaseOutputParser):
         return text
 
 
-def get_dataframe_summary(df: pd.DataFrame) -> str:
-    """
-    Generate a simple summary of a DataFrame for the LLM.
-    
-    Parameters
-    ----------
-    df : pd.DataFrame
-        The DataFrame to summarize.
-    
-    Returns
-    -------
-    str
-        A text summary of the DataFrame.
-    """
-    missing_stats = (df.isna().sum() / len(df) * 100).sort_values(ascending=False)
-    missing_summary = "\n".join([f"{col}: {val:.2f}%" for col, val in missing_stats.items()])
-    
-    column_types = "\n".join([f"{col}: {dtype}" for col, dtype in df.dtypes.items()])
-    
-    summary = f"""
-        Dataset Summary:
-        ----------------
-        Column Data Types:
-        {column_types}
-
-        Missing Value Percentage:
-        {missing_summary}"""
-
-    return summary.strip()
-
-
 def execute_agent_code(state, data_key, code_snippet_key, result_key, error_key, agent_function_name, steps_key=None):
     """
     Execute the generated agent code on the data.
