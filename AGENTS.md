@@ -23,7 +23,7 @@ tests/                     pytest
 
 ## How the code is meant to work
 - The model writes the cleaning code; pandas measures the data. Anything shown to the user as a fact (counts, before/after, what changed) comes from code, never from the model's own claims.
-- The quality report is plain pandas and deterministic. It feeds the UI, the prompts and the checks on the cleaned data, so it stays free of LLM calls.
+- The quality report is plain pandas and deterministic. It feeds the UI and the prompts, so it stays free of LLM calls.
 - The agent is not tied to one model provider; it takes any LangChain chat model.
 - Generated code runs with `exec()`. Keep it inside error handling so a failure reaches the retry loop instead of crashing.
 - Test against `data/messy_data.csv`: the right cleaning result is known. Change it only by editing and rerunning `scripts/make_messy_data.py`.
