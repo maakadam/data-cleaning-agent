@@ -1,0 +1,27 @@
+# Secrets: the API key is passed at run time, never copied into the image
+.env
+.env.*
+
+# Git, editor and Claude Code files
+.git
+.gitignore
+.claude
+.vscode
+.idea
+
+# Local environments and caches (the image builds its own .venv)
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+.pytest_cache
+
+# Output of local runs
+logs
+outputs
+
+# Not needed to run the app
+tests
+Dockerfile
+.dockerignore

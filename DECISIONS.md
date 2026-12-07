@@ -27,8 +27,10 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 
 ## Safety
 - **Local only, so light hardening.** Generated code runs with `exec()`. Since only the user uploads files, the guard is try/except: every failure (syntax error, exception, missing function, a result that is not a DataFrame) becomes an error message for the fix step, and when every attempt fails the app shows the error instead of "Done!". Known limits, accepted to keep changes to the course code small: no import scan and no timeout, so generated code could read files or loop forever. A public deploy would need an import allowlist, a timeout and the code run in a subprocess without the API key in its environment.
+- **Docker: the API key is passed when the container starts, never stored in the image.** `.dockerignore` keeps `.env` out of `COPY . .`; run with `docker run --env-file .env`. The app runs as a normal user, with the code read-only and only `logs/` writable, since it runs generated code. The container is still local: a public deploy needs the hardening above too.
 
 ## Repo
+- **Docker installs from `poetry.lock`**, not a `requirements.txt`: one dependency list, and the image gets the versions used locally.
 - **AGENTS.md is for coding assistants, and tool-neutral.** It describes how the code works, for any assistant (Codex, Cursor, Claude Code and others); the workflow for changes is in `CONTRIBUTING.md`, for people and tools alike.
 - **`main` takes changes only through PRs**, one per piece of work, rebased onto `main` and merged with a merge commit so each step shows as one unit. The repo is private on a free plan, so GitHub cannot enforce this; `deny` rules in `.claude/settings.json` block direct and force pushes from Claude Code as a local guard.
 - **The credentials check is a script.** `scripts/check_credentials.py` looks for the OpenAI key (its exact value, loaded from `.env` without printing it, and the `sk-` key pattern) in the diff and commit messages, and fails if `.env` is tracked.
