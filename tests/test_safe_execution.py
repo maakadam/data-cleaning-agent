@@ -73,6 +73,15 @@ def test_failures_come_back_as_errors_not_exceptions(df, code, expected):
     assert expected in out["error"]
 
 
+def test_error_names_the_failing_line(df):
+    # The real failure from the app: a sparse column is dropped, then cleaned anyway
+    code = ("def data_cleaner(data_raw):\n"
+            "    df = data_raw.drop(columns=['b'])\n"
+            "    df['b'] = df['b'].str.strip()\n"
+            "    return df, []")
+    assert "Failing line 3: df['b'] = df['b'].str.strip()" in run(code, df)["error"]
+
+
 # ---------------------------------------------------------------- the graph
 
 def test_syntax_error_is_retried_and_fixed(df):
