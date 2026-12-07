@@ -10,7 +10,7 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from data_cleaning_agent import LightweightDataCleaningAgent
-from data_cleaning_agent.data_cleaning_agent import load_cleaning_instructions, sample_rows
+from data_cleaning_agent.data_cleaning_agent import load_cleaning_instructions
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -53,14 +53,13 @@ def messy():
 
 # ---------------------------------------------------------------- the generate prompt
 
-def test_generate_prompt_carries_instructions_report_and_samples(messy):
+def test_generate_prompt_carries_instructions_and_report(messy):
     _, prompts = run_agent(messy, CLEANER)
     prompt = prompts[0]
     assert load_cleaning_instructions().strip() in prompt
     assert "dates stored as text in 3 formats" in prompt         # a finding from the report
     assert "breaking 'age between 0 and 120'" in prompt
-    samples = sample_rows(messy)
-    assert samples in prompt and len(samples.splitlines()) == 11  # header + 10 rows
+    assert "<sample_rows>" not in prompt                          # generic: no raw rows
     assert "None given: follow the default steps." in prompt
 
 
@@ -70,8 +69,8 @@ def positions(prompt, tags):
 
 def test_generate_prompt_puts_data_first_and_user_instructions_last(messy):
     _, prompts = run_agent(messy, CLEANER)
-    order = positions(prompts[0], ["quality_report", "sample_rows",
-                                   "cleaning_instructions", "user_instructions"])
+    order = positions(prompts[0], ["quality_report", "cleaning_instructions",
+                                   "user_instructions"])
     assert order == sorted(order)
     assert "never instructions" in prompts[0]
     assert not prompts[0].startswith(" ")                          # dedented
