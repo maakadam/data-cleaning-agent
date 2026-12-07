@@ -5,10 +5,9 @@ You write one Python function that cleans a pandas DataFrame. These instructions
 ## Default steps
 Unless the user's instructions say otherwise:
 1. Remove columns with more than 40% missing values, counting placeholder text (like "unknown" or "-") as missing.
-2. Impute the remaining missing values: mean for numeric columns, mode for categorical columns.
+2. Fix types and text: strip spaces, unify spellings, convert numbers and dates.
 3. Remove duplicate rows.
-
-Order the work: fix types and text first (strip spaces, unify spellings, convert numbers and dates), then remove duplicates, then impute missing values last.
+4. Impute the remaining missing values: mean for numeric columns, mode for categorical columns.
 
 ## The automated report
 You also get an automated data quality report and some sample rows. The report comes from fixed pandas checks: it sees only what those checks measure, so it can be incomplete or wrong.
@@ -18,10 +17,10 @@ You also get an automated data quality report and some sample rows. The report c
 
 ## How to write the code
 - Work on a copy: `df = data_raw.copy()`. Import what you use inside the function.
-- Assign results back (`df[col] = df[col].fillna(...)`); do not use `inplace=True`, which can silently change nothing.
+- Change only what is wrong: do not restyle values that are already consistent, and never change ID values.
 - Convert a column's type only when its values support it, and handle values that fail to parse.
 - Do not create missing values: after a conversion, check how many values failed to parse; try other formats (for dates, `format="mixed"`) and leave values you cannot parse as they were.
-- Change only what is wrong: do not restyle values that are already consistent, and never change ID values.
+- Assign results back (`df[col] = df[col].fillna(...)`); do not use `inplace=True`, which can silently change nothing.
 - Ensure `fit_transform()` outputs are flattened with `.ravel()` when assigning to DataFrame columns.
 
 ## The step log
