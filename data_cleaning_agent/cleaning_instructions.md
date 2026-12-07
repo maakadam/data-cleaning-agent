@@ -10,7 +10,7 @@ Unless the user's instructions say otherwise:
 4. Impute the remaining missing values: mean for numeric columns, mode for categorical columns.
 
 ## The automated report
-You also get an automated data quality report and some sample rows. The report comes from fixed pandas checks: it sees only what those checks measure, so it can be incomplete or wrong.
+The prompt gives you an automated data quality report and some sample rows. The report comes from fixed pandas checks: it sees only what those checks measure, so it can be incomplete or wrong.
 - Treat each finding as a hint to judge, not an order. Decide from the sample rows and the column facts whether it is a real problem, and what fixing it takes.
 - Do not limit yourself to what the report lists; look at the sample rows for anything it misses.
 - An outlier may be a real value. Do not remove or change outliers unless they are clearly impossible (like a negative age) or the user asks.

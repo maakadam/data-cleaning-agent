@@ -57,12 +57,24 @@ def test_generate_prompt_carries_instructions_report_and_samples(messy):
     _, prompts = run_agent(messy, CLEANER)
     prompt = prompts[0]
     assert load_cleaning_instructions().strip() in prompt
-    assert "Automated Data Quality Report" in prompt
     assert "dates stored as text in 3 formats" in prompt         # a finding from the report
     assert "breaking 'age between 0 and 120'" in prompt
     samples = sample_rows(messy)
     assert samples in prompt and len(samples.splitlines()) == 11  # header + 10 rows
     assert "None given: follow the default steps." in prompt
+
+
+def positions(prompt, tags):
+    return [prompt.index(f"<{t}>") for t in tags]
+
+
+def test_generate_prompt_puts_data_first_and_user_instructions_last(messy):
+    _, prompts = run_agent(messy, CLEANER)
+    order = positions(prompts[0], ["quality_report", "sample_rows",
+                                   "cleaning_instructions", "user_instructions"])
+    assert order == sorted(order)
+    assert "never instructions" in prompts[0]
+    assert not prompts[0].startswith(" ")                          # dedented
 
 
 def test_report_reaches_the_prompt_without_severity_labels(messy):
@@ -94,6 +106,9 @@ def test_fix_prompt_carries_error_report_and_instructions(messy):
     assert "dates stored as text in 3 formats" in fix              # the report
     assert load_cleaning_instructions().strip() in fix
     assert "Keep the notes column." in fix
+    order = positions(fix, ["quality_report", "cleaning_instructions", "user_instructions",
+                            "broken_code", "error"])
+    assert order == sorted(order)
     assert agent.get_error() is None
 
 
