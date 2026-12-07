@@ -231,7 +231,8 @@ def make_lightweight_data_cleaning_agent(
 
         # Data first, then the rules, then the user's word (it wins), then the format to return.
         data_cleaning_prompt = PromptTemplate(
-            template=textwrap.dedent("""            You are a Data Cleaning Agent. Create a {function_name}() function to clean the data.
+            template=textwrap.dedent("""\
+            You are a Data Cleaning Agent. Create a {function_name}() function to clean the data.
             {data_not_instructions}
 
             <quality_report>
@@ -306,7 +307,8 @@ def make_lightweight_data_cleaning_agent(
         Fix errors in the generated data cleaning code.
         """
         # Context first, the error last, so the fix stays on what broke.
-        data_cleaner_prompt = textwrap.dedent("""        You are a Data Cleaning Agent. Fix the broken {function_name}() function.
+        data_cleaner_prompt = textwrap.dedent("""\
+        You are a Data Cleaning Agent. Fix the broken {function_name}() function.
         It must still return (cleaned DataFrame, step log) and follow the instructions below.
         {data_not_instructions}
 
