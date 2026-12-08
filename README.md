@@ -20,6 +20,26 @@ Built on the course's starting agent (drop sparse columns, remove duplicates, fi
 
 ## How It Works
 
+```mermaid
+flowchart TD
+    A([Upload a CSV in the app]) --> B[Quality report on the raw data]
+    B --> C[LLM writes a cleaning function]
+    P[/Cleaning policy + your settings/] --> C
+    C --> D[Run the function on the data]
+    D -- error --> E[LLM fixes the code, given the error and the failing line]
+    E --> D
+    D -- success --> F[Quality report on the cleaned data]
+    F --> G([App shows before vs after, what changed, steps, data and code])
+    D -- still failing after 3 fixes --> H([App shows the error and the last code])
+
+    classDef llm fill:#ede7f6,stroke:#5e35b1,color:#1a1a1a
+    classDef pandas fill:#e3f2fd,stroke:#1e88e5,color:#1a1a1a
+    class C,E llm
+    class B,D,F pandas
+```
+
+Purple steps use the LLM; blue steps are plain Python and pandas.
+
 1. **Measure**: pandas builds a data quality report on the uploaded file (types, missing values, duplicates, suspicious values). No LLM involved.
 2. **Generate**: the LLM gets the report, the cleaning policy (`data_cleaning_agent/cleaning_instructions.md`) and your settings, and writes a cleaning function that also returns a log of its steps.
 3. **Execute**: the agent runs the function on your data.
