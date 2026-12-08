@@ -50,7 +50,7 @@ Purple steps use the LLM; blue steps are plain Python and pandas.
 
 ### Prerequisites
 
-- **Python 3.9 or higher** (3.9, 3.10, 3.11, 3.12, or 3.13) - **Note**: Python 3.9.7 is not supported due to a Streamlit compatibility issue
+- **Python 3.9 to 3.12** (the locked numpy version has no Python 3.13 support) - **Note**: Python 3.9.7 is not supported due to a Streamlit compatibility issue
 - **Poetry** (dependency manager)
 - **OpenAI API Key**
 - **Docker** (optional, to run the app in a container)
