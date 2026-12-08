@@ -1,0 +1,15 @@
+# An allowlist: leave everything out, then let in only what the app needs to run.
+# A new file stays out of the image unless it is added here, so .env, docs, tests,
+# scripts and local data never end up in it.
+*
+
+# Dependencies (the Dockerfile copies these first)
+!pyproject.toml
+!poetry.lock
+
+# The app: its code and the cleaning policy it loads at runtime
+!app.py
+!data_cleaning_agent/
+
+# ...minus local caches inside it
+data_cleaning_agent/__pycache__
