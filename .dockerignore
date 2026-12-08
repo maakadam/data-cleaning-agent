@@ -1,27 +1,15 @@
-# Secrets: the API key is passed at run time, never copied into the image
-.env
-.env.*
+# An allowlist: leave everything out, then let in only what the app needs to run.
+# A new file stays out of the image unless it is added here, so .env, docs, tests,
+# scripts and local data never end up in it.
+*
 
-# Git, editor and Claude Code files
-.git
-.gitignore
-.claude
-.vscode
-.idea
+# Dependencies (the Dockerfile copies these first)
+!pyproject.toml
+!poetry.lock
 
-# Local environments and caches (the image builds its own .venv)
-.venv
-venv
-env
-__pycache__
-*.py[cod]
-.pytest_cache
+# The app: its code and the cleaning policy it loads at runtime
+!app.py
+!data_cleaning_agent/
 
-# Output of local runs
-logs
-outputs
-
-# Not needed to run the app
-tests
-Dockerfile
-.dockerignore
+# ...minus local caches inside it
+data_cleaning_agent/__pycache__

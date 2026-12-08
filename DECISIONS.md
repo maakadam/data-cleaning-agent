@@ -27,7 +27,7 @@ Why the agent and app work the way they do. Each rule was chosen for a reason, g
 
 ## Safety
 - **Local only, so light hardening.** Generated code runs with `exec()`. Since only the user uploads files, the guard is try/except: every failure (syntax error, exception, missing function, a result that is not a DataFrame) becomes an error message for the fix step, and when every attempt fails the app shows the error instead of "Done!". Known limits, accepted to keep changes to the course code small: no import scan and no timeout, so generated code could read files or loop forever. A public deploy would need an import allowlist, a timeout and the code run in a subprocess without the API key in its environment.
-- **Docker: the API key is passed when the container starts, never stored in the image.** `.dockerignore` keeps `.env` out of `COPY . .`; run with `docker run --env-file .env`. The app runs as a normal user, with the code read-only and only `logs/` writable, since it runs generated code. The container is still local: a public deploy needs the hardening above too.
+- **Docker: the API key is passed when the container starts, never stored in the image.** `.dockerignore` is an allowlist (the app's code, its cleaning instructions and the Poetry files), so `.env`, docs, tests and any file added later stay out of `COPY . .`; run with `docker run --env-file .env`. The app runs as a normal user, with the code read-only and only `logs/` writable, since it runs generated code. The container is still local: a public deploy needs the hardening above too.
 
 ## Repo
 - **Docker installs from `poetry.lock`**, not a `requirements.txt`: one dependency list, and the image gets the versions used locally.
