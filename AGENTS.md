@@ -11,14 +11,14 @@ data_cleaning_agent/
   cleaning_instructions.md the cleaning agent's policy, loaded into its prompts at runtime
 app.py                     Streamlit UI
 data/                      sample_data.csv, messy_data.csv (issues planted at known rows)
-scripts/                   make_messy_data.py (regenerates messy_data.csv)
+scripts/                   make_messy_data.py (regenerates messy_data.csv), show_quality_report.py, check_credentials.py
 tests/                     pytest
 Makefile                   shortcuts for the commands below
 Dockerfile                 image for the app; .dockerignore keeps .env and local files out
 ```
 
 ## Setup and commands
-- Python 3.9 to 3.13 (not 3.9.7), dependencies through Poetry: `poetry install`.
+- Python 3.9 to 3.12 (not 3.9.7), dependencies through Poetry: `poetry install`.
 - Run Python with `poetry run python ...` from the repo root.
 - App: `poetry run streamlit run app.py`. Tests: `poetry run pytest`.
 - Docker: `docker build -t data-cleaning-agent .`, then `docker run --rm --env-file .env -p 8501:8501 data-cleaning-agent` and open http://localhost:8501. The key reaches the container only through `--env-file`; `.dockerignore` keeps `.env` out of the image.

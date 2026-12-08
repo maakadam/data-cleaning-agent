@@ -1,8 +1,7 @@
 """Deterministic data quality report: plain pandas, no LLM.
 
-The same DataFrame always gives the same report. One report feeds three places:
-the UI (before and after panels), the prompts (dataset summary for the LLM) and the
-validation gate (rule checks on the cleaned data).
+The same DataFrame always gives the same report. One report feeds two places:
+the UI (before and after panels) and the prompts (dataset summary for the LLM).
 
     report = build_quality_report(df)        # JSON-friendly dict
     text = format_report_for_prompt(report)  # compact text for the LLM

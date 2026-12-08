@@ -7,6 +7,7 @@ from unittest import mock
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from openai import OpenAIError
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,8 +31,8 @@ def upload():
     return f
 
 
-def run_app(*answers, click=False, rerun=False):
-    fake = lambda **kwargs: FakeListChatModel(responses=list(answers))
+def run_app(*answers, click=False, rerun=False, model=None):
+    fake = model or (lambda **kwargs: FakeListChatModel(responses=list(answers)))
     with mock.patch("streamlit.file_uploader", side_effect=lambda *a, **k: upload()), \
          mock.patch("langchain_openai.ChatOpenAI", side_effect=fake):
         at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30)
@@ -82,3 +83,11 @@ def test_failure_shows_the_error_not_done():
     at = run_app(BROKEN, click=True)                           # fake keeps returning broken code
     assert not at.success
     assert "expected a tuple" in at.error[0].value
+
+
+def test_missing_key_shows_a_message_not_a_crash():
+    def no_key(**kwargs):  # what ChatOpenAI does without OPENAI_API_KEY
+        raise OpenAIError("The api_key client option must be set")
+    at = run_app(click=True, model=no_key)
+    assert "Could not reach the language model" in at.error[0].value
+    assert not at.tabs

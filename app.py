@@ -82,9 +82,9 @@ if uploaded_file:
 
     if st.button("Clean Data", type="primary"):
         with st.spinner("Cleaning..."):
-            llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-            agent = LightweightDataCleaningAgent(model=llm, log=True)
             try:
+                llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)  # fails here without a key
+                agent = LightweightDataCleaningAgent(model=llm, log=True)
                 agent.invoke_agent(data_raw=df_raw, user_instructions=user_instructions or None,
                                    outlier_action=outlier_action)
             except Exception as e:  # the LLM call itself failed: no key, no network, rate limit
@@ -150,5 +150,6 @@ if uploaded_file:
             )
 
         with code:
-            st.caption(f"The function that produced this data (after {retries} fixes).")
+            st.caption("The function that produced this data"
+                       + (f", after {retries} fix{'es' if retries > 1 else ''}." if retries else "."))
             st.code(result["code"], language="python")
